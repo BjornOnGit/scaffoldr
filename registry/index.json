@@ -1,5 +1,5 @@
 {
-  "registryVersion": "2026.11.10",
+  "registryVersion": "2026.11.14",
   "layers": [
     {
       "id": "astro-starlight",
@@ -7,6 +7,13 @@
       "path": "layers/astro-starlight"
     }
   ],
-  "blueprints": [],
+  "blueprints": [
+    {
+      "id": "docs",
+      "name": "Documentation Site",
+      "description": "A documentation site with guides, a sidebar and built-in search.",
+      "path": "blueprints/docs"
+    }
+  ],
   "modules": []
 }

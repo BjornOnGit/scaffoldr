@@ -1,0 +1,12 @@
+{
+  "$schema": "https://scaffoldr.dev/schema/blueprint.json",
+  "id": "docs",
+  "name": "Documentation Site",
+  "description": "A documentation site with guides, a sidebar and built-in search.",
+  "layer": "astro-starlight",
+  "defaults": [],
+  "slots": {},
+  "questions": [
+    { "id": "siteTitle", "type": "text", "message": "Site title?", "flag": "--site-title" }
+  ]
+}
