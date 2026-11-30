@@ -221,6 +221,9 @@ importers:
       '@scaffoldr/errors':
         specifier: workspace:*
         version: link:../errors
+      '@scaffoldr/registry-client':
+        specifier: workspace:*
+        version: link:../registry-client
       '@scaffoldr/schema':
         specifier: workspace:*
         version: link:../schema

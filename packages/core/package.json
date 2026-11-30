@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@scaffoldr/errors": "workspace:*",
+    "@scaffoldr/registry-client": "workspace:*",
     "@scaffoldr/schema": "workspace:*",
     "handlebars": "^4.7.10",
     "zod": "^4.6.7"

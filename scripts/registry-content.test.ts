@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 // The render code is not exported from `core` yet, so the tests read it from source.
 import { VFS } from '../packages/core/src/vfs/vfs.js';
 import { renderDirectory } from '../packages/core/src/render/directory.js';
+import { buildPlan } from '../packages/core/src/planner/plan.js';
 
 const registryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'registry');
 
@@ -171,5 +172,34 @@ describe('blueprint docs', () => {
     await expect(
       renderDirectory(path.join(dir, 'files'), {}, 'docs', new VFS()),
     ).rejects.toMatchObject({ code: 'INVALID_CONFIG' });
+  });
+});
+describe('plan for the docs blueprint, from the real registry', () => {
+  test('uses the astro-starlight layer and has no modules', async () => {
+    const plan = await buildPlan(
+      {
+        projectName: 'my-docs',
+        targetDir: './my-docs',
+        blueprint: 'docs',
+        slots: {},
+        extraModules: [],
+        answers: { siteTitle: 'My Docs' },
+        pm: 'npm',
+        install: true,
+        git: true,
+        monorepo: false,
+        yes: false,
+        dryRun: false,
+      },
+      { registryRoot },
+    );
+
+    expect(plan).toEqual({
+      blueprint: 'docs',
+      layer: 'astro-starlight',
+      modules: [],
+      answers: { siteTitle: 'My Docs' },
+      monorepo: false,
+    });
   });
 });
