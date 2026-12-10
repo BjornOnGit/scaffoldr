@@ -37,11 +37,14 @@ function toJsonValue(value: unknown, where: string): JsonValue {
 }
 
 /**
- * Step 1 of planning: loads the blueprint, then its layer, and starts the module list with
- * the blueprint's default modules in their listed order.
+ * Planning so far: loads the blueprint and its layer, starts the module list with the
+ * blueprint's default modules, then picks one module for every slot.
  *
- * Throws `UNKNOWN_BLUEPRINT`, `UNKNOWN_LAYER` or `UNKNOWN_MODULE` when something the registry
- * points at is missing, and `INVALID_CONFIG` when an answer is not a plain JSON value.
+ * A slot gets the module named in `options.slots`, or else the slot's default. A required slot
+ * with neither throws `SLOT_REQUIRED`; an optional one is left empty. A module that is not one
+ * of the slot's options, or a slot the blueprint does not have, throws `INVALID_CONFIG`.
+ * Missing registry content throws `UNKNOWN_BLUEPRINT`, `UNKNOWN_LAYER` or `UNKNOWN_MODULE`,
+ * and an answer that is not a plain JSON value throws `INVALID_CONFIG`.
  */
 export async function buildPlan(
   options: ScaffoldOptions,
@@ -54,6 +57,49 @@ export async function buildPlan(
   for (const id of blueprint.defaults) {
     const { manifest } = await loadModule(id, registry);
     modules.push({ id: manifest.id, version: manifest.version, reason: 'default', slot: null });
+  }
+
+  for (const slotName of Object.keys(options.slots)) {
+    if (!(slotName in blueprint.slots)) {
+      throw new ScaffoldrError('INVALID_CONFIG', `The blueprint "${blueprint.id}" has no slot "${slotName}".`, {
+        hint: `The slots are: ${Object.keys(blueprint.slots).join(', ') || '(none)'}.`,
+        details: { slot: slotName, slots: Object.keys(blueprint.slots) },
+      });
+    }
+  }
+
+  for (const [slotName, slot] of Object.entries(blueprint.slots)) {
+    const explicit = options.slots[slotName];
+    const chosen = explicit ?? slot.default;
+
+    if (chosen === undefined) {
+      if (slot.required) {
+        throw new ScaffoldrError('SLOT_REQUIRED', `The slot "${slotName}" needs a module.`, {
+          hint: `Choose one of: ${slot.options.join(', ')}.`,
+          details: { slot: slotName, options: slot.options },
+        });
+      }
+      continue;
+    }
+    if (!slot.options.includes(chosen)) {
+      throw new ScaffoldrError(
+        'INVALID_CONFIG',
+        `"${chosen}" is not an option for the slot "${slotName}".`,
+        {
+          hint: `Choose one of: ${slot.options.join(', ')}.`,
+          details: { slot: slotName, option: chosen, allowed: slot.options },
+        },
+      );
+    }
+
+    const existing = modules.find((module) => module.id === chosen);
+    if (existing !== undefined) {
+      // Already in the plan as a default: record which slot it fills, but never list it twice.
+      existing.slot = slotName;
+      continue;
+    }
+    const { manifest } = await loadModule(chosen, registry);
+    modules.push({ id: manifest.id, version: manifest.version, reason: 'slot', slot: slotName });
   }
 
   const answers: Record<string, JsonValue> = {};

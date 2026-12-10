@@ -30,14 +30,19 @@ const addLayer = (id: string) =>
     injectionPoints: [],
   });
 
-const addBlueprint = (id: string, layer: string, defaults: string[] = []) =>
+const addBlueprint = (
+  id: string,
+  layer: string,
+  defaults: string[] = [],
+  slots: Record<string, unknown> = {},
+) =>
   add('blueprints', id, 'blueprint.json', {
     id,
     name: id,
     description: id,
     layer,
     defaults,
-    slots: {},
+    slots,
     questions: [],
   });
 
@@ -176,5 +181,198 @@ describe('buildPlan: errors', () => {
 
     expect(error.code).toBe('INVALID_CONFIG');
     expect(error.details).toMatchObject({ answer: where });
+  });
+});
+
+// A blueprint like ticketing: db has a default, payments is required with no default,
+// email is optional with no default.
+const ticketingSlots = {
+  db: { required: true, options: ['db-prisma', 'db-drizzle'], default: 'db-prisma' },
+  payments: {
+    required: true,
+    options: ['payments-paystack', 'payments-flutterwave'],
+  },
+  email: { required: false, options: ['email-resend'] },
+};
+
+async function addTicketing(): Promise<void> {
+  await addLayer('next-app');
+  await addBlueprint('ticketing', 'next-app', [], ticketingSlots);
+  await addModule('db-prisma', '0.1.0');
+  await addModule('db-drizzle', '0.4.0');
+  await addModule('payments-paystack', '0.2.0');
+  await addModule('payments-flutterwave', '0.3.0');
+  await addModule('email-resend', '0.1.5');
+}
+
+describe('buildPlan: slots', () => {
+  test('uses the explicit option for a slot', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({
+        blueprint: 'ticketing',
+        slots: { db: 'db-drizzle', payments: 'payments-flutterwave' },
+      }),
+      { registryRoot },
+    );
+
+    expect(plan.modules).toEqual([
+      { id: 'db-drizzle', version: '0.4.0', reason: 'slot', slot: 'db' },
+      { id: 'payments-flutterwave', version: '0.3.0', reason: 'slot', slot: 'payments' },
+    ]);
+  });
+
+  test('falls back to the slot default when no option is given', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({ blueprint: 'ticketing', slots: { payments: 'payments-paystack' } }),
+      { registryRoot },
+    );
+
+    expect(plan.modules[0]).toEqual({
+      id: 'db-prisma',
+      version: '0.1.0',
+      reason: 'slot',
+      slot: 'db',
+    });
+  });
+
+  test('throws SLOT_REQUIRED for a required slot with no option and no default', async () => {
+    await addTicketing();
+
+    const error = await errorFrom(buildPlan(options({ blueprint: 'ticketing' }), { registryRoot }));
+
+    expect(error.code).toBe('SLOT_REQUIRED');
+    expect(error.message).toContain('"payments"');
+    expect(error.hint).toContain('payments-paystack');
+    expect(error.details).toEqual({
+      slot: 'payments',
+      options: ['payments-paystack', 'payments-flutterwave'],
+    });
+  });
+
+  test('throws INVALID_CONFIG for an option outside the slot list', async () => {
+    await addTicketing();
+
+    const error = await errorFrom(
+      buildPlan(
+        options({
+          blueprint: 'ticketing',
+          slots: { db: 'db-mongo', payments: 'payments-paystack' },
+        }),
+        { registryRoot },
+      ),
+    );
+
+    expect(error.code).toBe('INVALID_CONFIG');
+    expect(error.message).toContain('"db-mongo"');
+    expect(error.details).toEqual({
+      slot: 'db',
+      option: 'db-mongo',
+      allowed: ['db-prisma', 'db-drizzle'],
+    });
+  });
+
+  test('an optional slot with no option and no default stays empty', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({ blueprint: 'ticketing', slots: { payments: 'payments-paystack' } }),
+      { registryRoot },
+    );
+
+    expect(plan.modules.map((module) => module.id)).toEqual(['db-prisma', 'payments-paystack']);
+  });
+
+  test('an optional slot is filled when an option is given', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({
+        blueprint: 'ticketing',
+        slots: { payments: 'payments-paystack', email: 'email-resend' },
+      }),
+      { registryRoot },
+    );
+
+    expect(plan.modules.at(-1)).toEqual({
+      id: 'email-resend',
+      version: '0.1.5',
+      reason: 'slot',
+      slot: 'email',
+    });
+  });
+
+  test('rejects a slot the blueprint does not have, naming the slots it has', async () => {
+    await addTicketing();
+
+    const error = await errorFrom(
+      buildPlan(
+        options({
+          blueprint: 'ticketing',
+          slots: { payments: 'payments-paystack', search: 'search-algolia' },
+        }),
+        { registryRoot },
+      ),
+    );
+
+    expect(error.code).toBe('INVALID_CONFIG');
+    expect(error.message).toContain('no slot "search"');
+    expect(error.hint).toContain('db, payments, email');
+  });
+
+  test('slot modules come after the default modules', async () => {
+    await addLayer('next-app');
+    await addBlueprint('ticketing', 'next-app', ['ui-shadcn'], {
+      db: { required: true, options: ['db-prisma'], default: 'db-prisma' },
+    });
+    await addModule('ui-shadcn');
+    await addModule('db-prisma');
+
+    const plan = await buildPlan(options({ blueprint: 'ticketing' }), { registryRoot });
+
+    expect(plan.modules.map((module) => [module.id, module.reason])).toEqual([
+      ['ui-shadcn', 'default'],
+      ['db-prisma', 'slot'],
+    ]);
+  });
+
+  test('a module that is both a default and a slot choice is listed once', async () => {
+    await addLayer('next-app');
+    await addBlueprint('ticketing', 'next-app', ['db-prisma'], {
+      db: { required: true, options: ['db-prisma', 'db-drizzle'], default: 'db-prisma' },
+    });
+    await addModule('db-prisma');
+    await addModule('db-drizzle');
+
+    const plan = await buildPlan(options({ blueprint: 'ticketing' }), { registryRoot });
+
+    expect(plan.modules).toEqual([
+      { id: 'db-prisma', version: '0.1.0', reason: 'default', slot: 'db' },
+    ]);
+  });
+
+  test('throws UNKNOWN_MODULE when a slot option has no module in the registry', async () => {
+    await addLayer('next-app');
+    await addBlueprint('ticketing', 'next-app', [], {
+      db: { required: true, options: ['db-prisma'], default: 'db-prisma' },
+    });
+
+    const error = await errorFrom(buildPlan(options({ blueprint: 'ticketing' }), { registryRoot }));
+
+    expect(error.code).toBe('UNKNOWN_MODULE');
+  });
+
+  test('a plan with slots still survives a JSON round trip', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({ blueprint: 'ticketing', slots: { payments: 'payments-paystack' } }),
+      { registryRoot },
+    );
+
+    expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
   });
 });
