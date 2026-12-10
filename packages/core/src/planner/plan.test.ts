@@ -376,3 +376,107 @@ describe('buildPlan: slots', () => {
     expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
   });
 });
+
+describe('buildPlan: extra modules', () => {
+  test('adds extra modules after the defaults and slot modules, in the order given', async () => {
+    await addTicketing();
+    await addModule('seo-basics', '1.0.0');
+    await addModule('analytics-plausible', '0.2.0');
+
+    const plan = await buildPlan(
+      options({
+        blueprint: 'ticketing',
+        slots: { payments: 'payments-paystack' },
+        extraModules: ['seo-basics', 'analytics-plausible'],
+      }),
+      { registryRoot },
+    );
+
+    expect(plan.modules).toEqual([
+      { id: 'db-prisma', version: '0.1.0', reason: 'slot', slot: 'db' },
+      { id: 'payments-paystack', version: '0.2.0', reason: 'slot', slot: 'payments' },
+      { id: 'seo-basics', version: '1.0.0', reason: 'extra', slot: null },
+      { id: 'analytics-plausible', version: '0.2.0', reason: 'extra', slot: null },
+    ]);
+  });
+
+  test('throws UNKNOWN_MODULE for an extra module that is not in the registry', async () => {
+    await addLayer('astro-starlight');
+    await addBlueprint('docs', 'astro-starlight');
+
+    const error = await errorFrom(
+      buildPlan(options({ extraModules: ['ghost-module'] }), { registryRoot }),
+    );
+
+    expect(error.code).toBe('UNKNOWN_MODULE');
+    expect(error.details).toMatchObject({ id: 'ghost-module' });
+  });
+
+  test('an extra module listed twice is added once', async () => {
+    await addLayer('astro-starlight');
+    await addBlueprint('docs', 'astro-starlight');
+    await addModule('seo-basics', '1.0.0');
+    await addModule('analytics-plausible', '0.2.0');
+
+    const plan = await buildPlan(
+      options({ extraModules: ['seo-basics', 'analytics-plausible', 'seo-basics'] }),
+      { registryRoot },
+    );
+
+    expect(plan.modules.map((module) => module.id)).toEqual(['seo-basics', 'analytics-plausible']);
+  });
+
+  test('an extra module that is already a default keeps its default entry', async () => {
+    await addLayer('next-app');
+    await addBlueprint('ticketing', 'next-app', ['ui-shadcn']);
+    await addModule('ui-shadcn', '0.3.0');
+    await addModule('seo-basics', '1.0.0');
+
+    const plan = await buildPlan(
+      options({ blueprint: 'ticketing', extraModules: ['ui-shadcn', 'seo-basics'] }),
+      { registryRoot },
+    );
+
+    expect(plan.modules).toEqual([
+      { id: 'ui-shadcn', version: '0.3.0', reason: 'default', slot: null },
+      { id: 'seo-basics', version: '1.0.0', reason: 'extra', slot: null },
+    ]);
+  });
+
+  test('an extra module that is already chosen for a slot keeps its slot entry', async () => {
+    await addTicketing();
+
+    const plan = await buildPlan(
+      options({
+        blueprint: 'ticketing',
+        slots: { payments: 'payments-paystack' },
+        extraModules: ['db-prisma', 'payments-paystack'],
+      }),
+      { registryRoot },
+    );
+
+    expect(plan.modules).toEqual([
+      { id: 'db-prisma', version: '0.1.0', reason: 'slot', slot: 'db' },
+      { id: 'payments-paystack', version: '0.2.0', reason: 'slot', slot: 'payments' },
+    ]);
+  });
+
+  test('no extra modules leaves the plan as it was', async () => {
+    await addLayer('astro-starlight');
+    await addBlueprint('docs', 'astro-starlight');
+
+    const plan = await buildPlan(options({ extraModules: [] }), { registryRoot });
+
+    expect(plan.modules).toEqual([]);
+  });
+
+  test('a plan with extra modules still survives a JSON round trip', async () => {
+    await addLayer('astro-starlight');
+    await addBlueprint('docs', 'astro-starlight');
+    await addModule('seo-basics', '1.0.0');
+
+    const plan = await buildPlan(options({ extraModules: ['seo-basics'] }), { registryRoot });
+
+    expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
+  });
+});

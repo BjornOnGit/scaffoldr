@@ -38,13 +38,18 @@ function toJsonValue(value: unknown, where: string): JsonValue {
 
 /**
  * Planning so far: loads the blueprint and its layer, starts the module list with the
- * blueprint's default modules, then picks one module for every slot.
+ * blueprint's default modules, picks one module for every slot, then adds the extra modules.
  *
  * A slot gets the module named in `options.slots`, or else the slot's default. A required slot
  * with neither throws `SLOT_REQUIRED`; an optional one is left empty. A module that is not one
  * of the slot's options, or a slot the blueprint does not have, throws `INVALID_CONFIG`.
- * Missing registry content throws `UNKNOWN_BLUEPRINT`, `UNKNOWN_LAYER` or `UNKNOWN_MODULE`,
- * and an answer that is not a plain JSON value throws `INVALID_CONFIG`.
+ *
+ * Extra modules (`options.extraModules`) come last, in the order given, with the reason
+ * `extra`. A module that is already in the plan, or that is listed twice, is added once.
+ *
+ * Missing registry content throws `UNKNOWN_BLUEPRINT`, `UNKNOWN_LAYER` or `UNKNOWN_MODULE`
+ * (this includes an extra module that is not in the registry), and an answer that is not a
+ * plain JSON value throws `INVALID_CONFIG`.
  */
 export async function buildPlan(
   options: ScaffoldOptions,
@@ -100,6 +105,15 @@ export async function buildPlan(
     }
     const { manifest } = await loadModule(chosen, registry);
     modules.push({ id: manifest.id, version: manifest.version, reason: 'slot', slot: slotName });
+  }
+
+  for (const id of options.extraModules) {
+    if (modules.some((module) => module.id === id)) {
+      // Already planned as a default, a slot choice or an earlier extra: never list it twice.
+      continue;
+    }
+    const { manifest } = await loadModule(id, registry);
+    modules.push({ id: manifest.id, version: manifest.version, reason: 'extra', slot: null });
   }
 
   const answers: Record<string, JsonValue> = {};
