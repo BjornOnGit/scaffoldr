@@ -7,6 +7,8 @@ export interface MergeOptions {
    * root of the document with dots between keys, such as `include` or `compilerOptions.lib`.
    */
   arrayUnion?: readonly string[] | undefined;
+  /** `inject` only. The injection point to fill, such as `providers`. Required by `inject`. */
+  point?: string | undefined;
 }
 
 /** What a strategy is told about the file it is writing. */

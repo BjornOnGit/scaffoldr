@@ -1,5 +1,9 @@
 import { ScaffoldrError } from '@scaffoldr/errors';
+import { append } from './append.js';
+import { envMerge } from './env-merge.js';
+import { inject } from './inject.js';
 import { jsonMerge } from './json-merge.js';
+import { prismaMerge } from './prisma-merge.js';
 import { overwrite } from './overwrite.js';
 import type { MergeStrategy } from './types.js';
 
@@ -34,7 +38,7 @@ export function createStrategyLookup(
 }
 
 /** The strategies `core` ships. Each strategy task adds its own to this list. */
-const builtinStrategies: readonly MergeStrategy[] = [overwrite, jsonMerge];
+const builtinStrategies: readonly MergeStrategy[] = [overwrite, jsonMerge, envMerge, inject, append, prismaMerge];
 
 /** Returns the built-in merge strategy called `name`. Throws `INVALID_CONFIG` for any other name. */
 export const getStrategy: (name: string) => MergeStrategy = createStrategyLookup(builtinStrategies);

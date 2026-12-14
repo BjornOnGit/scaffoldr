@@ -63,9 +63,13 @@ describe('createStrategyLookup', () => {
 });
 
 describe('getStrategy', () => {
-  test('resolves overwrite and json-merge', () => {
+  test('resolves overwrite, json-merge, env-merge, inject, append and prisma-merge', () => {
     expect(getStrategy('overwrite').name).toBe('overwrite');
     expect(getStrategy('json-merge').name).toBe('json-merge');
+    expect(getStrategy('env-merge').name).toBe('env-merge');
+    expect(getStrategy('inject').name).toBe('inject');
+    expect(getStrategy('append').name).toBe('append');
+    expect(getStrategy('prisma-merge').name).toBe('prisma-merge');
   });
 
   test('throws INVALID_CONFIG for a name that is not a strategy at all', () => {
